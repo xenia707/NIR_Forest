@@ -420,8 +420,9 @@ body {
 }
 
 .mini-cell.fire {
-    background-color: var(--accent-red);
-    box-shadow: 0 0 5px var(--accent-red);
+    background-color: #ff4757;
+    /* background-color: var(--accent-red); */
+    /* box-shadow: 0 0 5px var(--accent-red); */
 }
 
 /* Legend Section */
@@ -465,9 +466,9 @@ body {
 }
 
 .color-box.fire {
-    background-color: var(--accent-red);
+    background-color: #ff4757;
     border: 1px solid rgba(255, 255, 255, 0.5);
-    animation: pulse 1.5s infinite;
+    /* animation: pulse 1.5s infinite; */
 }
 
 /* Легенда для типов поверхности NDVI */

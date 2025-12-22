@@ -1,12 +1,12 @@
 
 // Матрица вероятностей распространения
 const spreadProbabilities = {
-    'water': 0,      // Полный барьер
-    'sand': 0,       // Полный барьер  
-    'forest': 0.9,   // Высокая скорость
-    'soil': 0.3,     // Средняя скорость
-    'farmland': 0.2, // Низкая скорость
-    'unknown': 0     // По умолчанию
+    'water': 0,      
+    'sand': 0,       
+    'forest': 0.9,   
+    'soil': 0.3,    
+    'farmland': 0.2,
+    'unknown': 0     
 };
 
 // Карта соответствия типов поверхности уровням опасности
@@ -47,9 +47,7 @@ function getRecommendation(fwi) {
 
 // Применение эффекта ветра
 function applyWindEffect(baseProbability, dx, dy, windDirection, windEffect) {
-    // Преобразуем направление ветра в радианы
-    const windRad = windDirection * Math.PI / 180;
-    
+    const windRad = windDirection * Math.PI / 180; //радианы
     // Вычисляем направление к соседу
     const directionRad = Math.atan2(dy, dx);
     

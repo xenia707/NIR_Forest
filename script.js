@@ -1,4 +1,3 @@
-// script.js
 import { 
     spreadProbabilities, 
     surfaceToDangerLevel, 
@@ -10,6 +9,99 @@ import {
     calculateSpreadProbability,
     getDangerLevelBySurface
 } from './modules/calculations.js';
+
+// Объект для хранения горящих клеток и времени их горения
+const burningCells = new Map(); // index -> {startTime, surfaceType, cell, burnDuration}
+const burnedCells = new Set(); // Индексы выгоревших клеток
+
+// Время горения для разных типов поверхности (в миллисекундах)
+const burnDurations = {
+    'forest': 10000,    // 10 секунд
+    'soil': 6000,       // 6 секунд
+    'farmland': 4000,   // 4 секунды
+    'water': 0,
+    'sand': 0,
+    'unknown': 0
+};
+
+// Флаг для цикла обновления
+let fireUpdateInterval = null;
+
+// Функция для запуска цикла обновления пожаров
+function startFireUpdateLoop() {
+    if (fireUpdateInterval) return;
+    
+    fireUpdateInterval = setInterval(() => {
+        updateAllFires();
+    }, 1000); // Обновляем каждую секунду
+}
+
+// Функция для остановки цикла обновления
+function stopFireUpdateLoop() {
+    if (fireUpdateInterval) {
+        clearInterval(fireUpdateInterval);
+        fireUpdateInterval = null;
+    }
+}
+
+// Обновление всех горящих клеток
+function updateAllFires() {
+    const now = Date.now();
+    const toExtinguish = [];
+    
+    burningCells.forEach((fireData, index) => {
+        const elapsed = now - fireData.startTime;
+        
+        // Если время горения истекло
+        if (elapsed >= fireData.burnDuration) {
+            toExtinguish.push(index);
+        }
+        
+        // Эффект мерцания для горящих клеток
+        if (fireData.cell.classList.contains('fire')) {
+            const progress = elapsed / fireData.burnDuration;
+            const opacity = 0.6 + 0.4 * Math.sin(now / 500) * (1 - progress * 0.5);
+            fireData.cell.style.opacity = opacity;
+        }
+    });
+    
+    // Потушить клетки, у которых истекло время
+    toExtinguish.forEach(index => {
+        extinguishCell(index, true);
+    });
+    
+    // Если больше нет горящих клеток, останавливаем цикл
+    if (burningCells.size === 0) {
+        stopFireUpdateLoop();
+    }
+}
+
+// Потушить клетку
+function extinguishCell(index, makeBurned = true) {
+    const fireData = burningCells.get(index);
+    if (!fireData) return;
+    
+    // Убираем класс огня
+    fireData.cell.classList.remove('fire');
+    fireData.cell.style.opacity = '';
+    
+    // Если нужно сделать выгоревшей
+    if (makeBurned) {
+        fireData.cell.classList.add('burned');
+        fireData.cell.style.backgroundColor = 'rgba(60, 40, 30, 0.8)';
+        burnedCells.add(index);
+        
+        // После пожара лес становится почвой
+        if (fireData.surfaceType === 'forest') {
+            fireData.cell.dataset.surfaceType = 'soil';
+            fireData.cell.classList.remove('forest');
+            fireData.cell.classList.add('soil');
+            updateCellDangerLevel(fireData.cell, 'medium');
+        }
+    }
+    
+    burningCells.delete(index);
+}
 
 // Инициализация при загрузке страницы
 document.addEventListener('DOMContentLoaded', function() {
@@ -48,6 +140,11 @@ let currentGridSize = { rows: 80, cols: 80 };
 function initMap(rows = 80, cols = 80) {
     const mapGrid = document.getElementById('map-grid');
     mapGrid.innerHTML = '';
+    
+    // Очищаем данные о пожарах
+    burningCells.clear();
+    burnedCells.clear();
+    stopFireUpdateLoop();
     
     // Сохраняем текущий размер
     currentGridSize = { rows, cols };
@@ -170,10 +267,25 @@ function updateMapOverlay(cell) {
         'unknown': 'Неизвестно'
     };
     
+    // Проверяем статус пожара
+    const isBurning = burningCells.has(index);
+    const isBurned = burnedCells.has(index);
+    
+    let fireStatus = '';
+    if (isBurning) {
+        const fireData = burningCells.get(index);
+        const elapsed = Date.now() - fireData.startTime;
+        const remaining = Math.max(0, fireData.burnDuration - elapsed);
+        fireStatus = `Горит (осталось: ${Math.ceil(remaining/1000)}с)`;
+    } else if (isBurned) {
+        fireStatus = 'Выгорело';
+    }
+    
     overlay.innerHTML = `
         <div>Координаты: X: ${x}, Y: ${y}</div>
         <div>Поверхность: ${surfaceNames[surfaceType]}</div>
         <div>Опасность: ${getDangerLevelText(cell)}</div>
+        ${fireStatus ? `<div class="fire-status">${fireStatus}</div>` : ''}
         <div class="grid-info">Сетка: ${currentGridSize.cols}×${currentGridSize.rows}</div>
     `;
 }
@@ -346,6 +458,7 @@ function updateCellDangerLevel(cell, dangerLevel) {
 // Переключение пожара на клетке
 function toggleFireOnCell(cell) {
     const surfaceType = cell.dataset.surfaceType;
+    const index = parseInt(cell.dataset.index);
     
     // Проверяем, можно ли поджечь эту поверхность
     if (surfaceType === 'water' || surfaceType === 'sand' || surfaceType === 'unknown') {
@@ -353,10 +466,28 @@ function toggleFireOnCell(cell) {
         return;
     }
     
+    // Проверяем, не выгорела ли уже эта клетка
+    if (burnedCells.has(index)) {
+        alert('Эта территория уже выгорела и не может гореть снова');
+        return;
+    }
+    
     if (!cell.classList.contains('fire')) {
         cell.classList.add('fire');
+        
+        // Сохраняем информацию о горящей клетке
+        burningCells.set(index, {
+            startTime: Date.now(),
+            surfaceType: surfaceType,
+            cell: cell,
+            burnDuration: burnDurations[surfaceType] || 5000
+        });
+        
+        // Запускаем цикл обновления, если еще не запущен
+        startFireUpdateLoop();
     } else {
-        cell.classList.remove('fire');
+        // Потушить при клике на горящую клетку
+        extinguishCell(index, false);
     }
 }
 
@@ -465,13 +596,19 @@ function startSimulation() {
     alert('Симуляция запущена! Пожар будет распространяться с учетом типов поверхности и ветра.');
 }
 
-// Модифицированная функция распространения пожара
+// Функция распространения пожара на соседние клетки
 function spreadToNeighbors(cells, index) {
     const cols = currentGridSize.cols;
     const rows = currentGridSize.rows;
     
     const windDirection = parseInt(document.getElementById('wind-direction').value) || 0;
     const windEffect = parseFloat(document.getElementById('wind-effect').value) || 1.0;
+    
+    // Проверяем, горит ли еще эта клетка
+    if (!burningCells.has(index)) return;
+    
+    const fireData = burningCells.get(index);
+    if (!fireData) return;
     
     // Определяем индексы соседей (8-связность)
     const neighbors = [
@@ -493,13 +630,14 @@ function spreadToNeighbors(cells, index) {
             const neighborCell = cells[neighbor.index];
             const surfaceType = neighborCell.dataset.surfaceType;
             
-            // Пропускаем барьеры (включая unknown)
-            if (surfaceType === 'water' || surfaceType === 'sand' || surfaceType === 'unknown') {
+            // Пропускаем барьеры и выгоревшие клетки
+            if (surfaceType === 'water' || surfaceType === 'sand' || surfaceType === 'unknown' || 
+                burnedCells.has(neighbor.index)) {
                 return;
             }
             
-            // Используем функцию из модуля расчетов
-            const probability = calculateSpreadProbability(
+            // Используем функцию из модуля расчетов для базовой вероятности
+            const baseProbability = calculateSpreadProbability(
                 surfaceType, 
                 neighbor.dx, 
                 neighbor.dy, 
@@ -508,12 +646,30 @@ function spreadToNeighbors(cells, index) {
             );
             
             // Если вероятность 0, не распространяем
-            if (probability === 0) return;
+            if (baseProbability === 0) return;
+            
+            // Уменьшаем вероятность со временем горения
+            const elapsed = Date.now() - fireData.startTime;
+            const progress = elapsed / fireData.burnDuration;
+            const timeFactor = 1 - progress * 0.7; // Чем дольше горит, тем меньше вероятность распространения
+            
+            const finalProbability = baseProbability * timeFactor;
             
             // Поджигаем соседа с учетом вероятности
-            if (!neighborCell.classList.contains('fire') && Math.random() < probability) {
+            if (!neighborCell.classList.contains('fire') && Math.random() < finalProbability) {
                 setTimeout(() => {
                     neighborCell.classList.add('fire');
+                    
+                    // Добавляем в горящие клетки
+                    burningCells.set(neighbor.index, {
+                        startTime: Date.now(),
+                        surfaceType: surfaceType,
+                        cell: neighborCell,
+                        burnDuration: burnDurations[surfaceType] || 5000
+                    });
+                    
+                    // Запускаем цикл обновления
+                    startFireUpdateLoop();
                     
                     // Рекурсивно распространяем пожар
                     setTimeout(() => {
@@ -720,6 +876,7 @@ function createTestNDVI() {
     };
     img.src = dataURL;
 }
+
 // Загрузка стартовой карты при инициализации
 function loadStarterMap() {
     const img = new Image();
@@ -737,12 +894,22 @@ function loadStarterMap() {
             for (let i = 0; i < mapCells.length && firesAdded < 3; i++) {
                 if (mapCells[i].dataset.surfaceType === 'forest' && Math.random() < 0.01) {
                     mapCells[i].classList.add('fire');
+                    
+                    // Добавляем в горящие клетки
+                    burningCells.set(i, {
+                        startTime: Date.now(),
+                        surfaceType: 'forest',
+                        cell: mapCells[i],
+                        burnDuration: burnDurations['forest']
+                    });
+                    
                     firesAdded++;
                 }
             }
             
             if (firesAdded > 0) {
                 console.log(`Добавлено ${firesAdded} начальных очагов пожара`);
+                startFireUpdateLoop();
             }
         }, 500);
     };
